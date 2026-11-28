@@ -1,5 +1,7 @@
 """Unitree GO2 velocity environment configurations."""
 
+from dataclasses import replace
+
 from mjlab.envs import ManagerBasedRlEnvCfg
 from mjlab.envs import mdp as envs_mdp
 from mjlab.managers import TerminationTermCfg
@@ -191,4 +193,32 @@ def unitree_go2_rough_blind_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
   # 50 iterations is the mjlab default and above MuJoCo's CPU default (35).
   cfg.sim.mujoco.ccd_iterations = 50
   cfg.sim.nconmax = 24
+  if play:
+    # Play runs few envs, so memory is not a concern. The initial state can have
+    # more contacts than 24 (61 measured on the stairs-only play terrain).
+    cfg.sim.nconmax = None
+  return cfg
+
+
+def unitree_go2_stairs_play_env_cfg() -> ManagerBasedRlEnvCfg:
+  """Play-only Rough-Blind configuration with steep stairs on every patch.
+
+  The normal play terrain samples a random terrain type and a uniform random
+  difficulty for each of the 25 patches, so high stairs may barely appear. Here
+  every patch is a stair pyramid (half up, half down) with difficulty 0.5-1.0,
+  i.e. step heights of 5-10 cm (the training maximum is 10 cm).
+  """
+  cfg = unitree_go2_rough_blind_env_cfg(play=True)
+  assert cfg.scene.terrain is not None
+  gen = cfg.scene.terrain.terrain_generator
+  assert gen is not None
+  # Build a new dict: the generator config is a shallow copy of
+  # ROUGH_TERRAINS_CFG, so mutating sub_terrains in place would change it too.
+  gen.sub_terrains = {
+    "pyramid_stairs": replace(gen.sub_terrains["pyramid_stairs"], proportion=0.5),
+    "pyramid_stairs_inv": replace(
+      gen.sub_terrains["pyramid_stairs_inv"], proportion=0.5
+    ),
+  }
+  gen.difficulty_range = (0.5, 1.0)
   return cfg
