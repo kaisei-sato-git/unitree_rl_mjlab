@@ -171,3 +171,24 @@ def unitree_go2_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
     twist_cmd.ranges.ang_vel_z = (-0.5, 0.5)
 
   return cfg
+
+
+def unitree_go2_rough_blind_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
+  """Create Unitree GO2 rough terrain velocity configuration without height scan.
+
+  Same terrain, rewards and curriculum as the rough task, but the actor (policy)
+  does not observe the terrain height scan, so the policy can run on the real
+  robot without an elevation map. The critic still observes the height scan
+  (asymmetric actor-critic), which only matters during training.
+  """
+  cfg = unitree_go2_rough_env_cfg(play=play)
+  del cfg.observations["actor"].terms["height_scan"]
+
+  # Fit on a 6 GB GPU. With ccd_iterations=500 and the auto-sized contact buffer
+  # (~128 contacts per world), the CCD/EPA scratch buffers need ~25 GB at 4096
+  # envs. Measured contacts on rough terrain: ~4 per world on average, ~10 max.
+  # The contact arrays are shared across worlds, so 24 per world leaves margin.
+  # 50 iterations is the mjlab default and above MuJoCo's CPU default (35).
+  cfg.sim.mujoco.ccd_iterations = 50
+  cfg.sim.nconmax = 24
+  return cfg
