@@ -222,3 +222,45 @@ def unitree_go2_stairs_play_env_cfg() -> ManagerBasedRlEnvCfg:
   }
   gen.difficulty_range = (0.5, 1.0)
   return cfg
+
+
+# Iterations between velocity curriculum stages and the PPO rollout length
+# (num_steps_per_env), used to convert iterations to env steps.
+_GRADUAL_STAGE_ITERS = 500
+_STEPS_PER_ITER = 24
+
+
+def unitree_go2_rough_blind_gradual_env_cfg(
+  play: bool = False,
+) -> ManagerBasedRlEnvCfg:
+  """Rough-Blind with a finer velocity command curriculum.
+
+  The default curriculum widens the command range in one jump at iteration 5000
+  (forward -0.5..1.0 -> -1.0..2.0 m/s, lateral +-0.5 -> +-1.0 m/s). On rough
+  terrain without a height scan this made tracking collapse right after the
+  jump. Here the range grows by 0.2 m/s forward (0.1 m/s backward and lateral)
+  every 500 iterations, from iteration 5000 to 7500, ending at the same range.
+  The stages use the absolute step counter, which a resumed run restores from
+  the checkpoint.
+  """
+  cfg = unitree_go2_rough_blind_env_cfg(play=play)
+  if "command_vel" in cfg.curriculum:  # Play mode clears all curricula.
+    stages: list[dict] = [
+      {
+        "step": 0,
+        "lin_vel_x": (-0.5, 1.0),
+        "lin_vel_y": (-0.5, 0.5),
+        "ang_vel_z": (-1.0, 1.0),
+      }
+    ]
+    for k in range(1, 6):
+      it = 5000 + (k - 1) * _GRADUAL_STAGE_ITERS
+      stages.append(
+        {
+          "step": it * _STEPS_PER_ITER,
+          "lin_vel_x": (-0.5 - 0.1 * k, 1.0 + 0.2 * k),
+          "lin_vel_y": (-0.5 - 0.1 * k, 0.5 + 0.1 * k),
+        }
+      )
+    cfg.curriculum["command_vel"].params["velocity_stages"] = stages
+  return cfg
