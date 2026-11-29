@@ -6,6 +6,7 @@ from .env_cfgs import (
   unitree_go2_rough_blind_env_cfg,
   unitree_go2_rough_blind_gradual_env_cfg,
   unitree_go2_rough_blind_lenient_env_cfg,
+  unitree_go2_rough_blind_stairs20_env_cfg,
   unitree_go2_rough_env_cfg,
   unitree_go2_stairs_play_env_cfg,
 )
@@ -57,6 +58,14 @@ register_mjlab_task(
   task_id="Unitree-GO2-Rough-Blind-Lenient",
   env_cfg=unitree_go2_rough_blind_lenient_env_cfg(),
   play_env_cfg=unitree_go2_rough_blind_lenient_env_cfg(play=True),
+  rl_cfg=unitree_go2_ppo_runner_cfg(),
+  runner_cls=VelocityOnPolicyRunner,
+)
+
+register_mjlab_task(
+  task_id="Unitree-GO2-Rough-Blind-Stairs20",
+  env_cfg=unitree_go2_rough_blind_stairs20_env_cfg(),
+  play_env_cfg=unitree_go2_rough_blind_stairs20_env_cfg(play=True),
   rl_cfg=unitree_go2_ppo_runner_cfg(),
   runner_cls=VelocityOnPolicyRunner,
 )

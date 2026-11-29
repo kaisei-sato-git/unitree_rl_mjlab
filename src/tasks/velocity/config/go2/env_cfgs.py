@@ -321,3 +321,49 @@ def unitree_go2_rough_blind_lenient_env_cfg(
       }
     ]
   return cfg
+
+
+def _use_stairs20_terrain(cfg: ManagerBasedRlEnvCfg) -> None:
+  """Stairs up to 20 cm in 20 curriculum rows (about 1 cm per row)."""
+  assert cfg.scene.terrain is not None
+  gen = cfg.scene.terrain.terrain_generator
+  assert gen is not None
+  # New dict: sub_terrains is shared with ROUGH_TERRAINS_CFG (shallow copy).
+  subs = dict(gen.sub_terrains)
+  for name in ("pyramid_stairs", "pyramid_stairs_inv"):
+    subs[name] = replace(subs[name], step_height_range=(0.0, 0.2))
+  gen.sub_terrains = subs
+  # Row r has difficulty r / (num_rows - 1). With 20 rows the stairs grow by
+  # ~1.05 cm per row, about the same as the default 10 rows up to 10 cm.
+  # Other terrain types reach their old maximum at the last row.
+  gen.num_rows = 20
+
+
+def unitree_go2_rough_blind_stairs20_env_cfg(
+  play: bool = False,
+) -> ManagerBasedRlEnvCfg:
+  """Rough-Blind-Lenient with stairs up to 20 cm and higher foot clearance.
+
+  - Terrain: stair step height 0-20 cm over 20 curriculum rows (was 0-10 cm
+    over 10 rows), so the terrain curriculum keeps the same ~1 cm step per level.
+  - foot_clearance target 0.10 -> 0.15 m: the reward penalizes swing feet that
+    deviate from the target height, which would discourage lifting the feet
+    high enough for tall steps.
+  - Play: stairs only, difficulty 0.5-1.0 (10-20 cm steps).
+  """
+  cfg = unitree_go2_rough_blind_lenient_env_cfg(play=play)
+  _use_stairs20_terrain(cfg)
+  cfg.rewards["foot_clearance"].params["target_height"] = 0.15
+  if play:
+    assert cfg.scene.terrain is not None
+    gen = cfg.scene.terrain.terrain_generator
+    assert gen is not None
+    gen.num_rows = 5
+    gen.sub_terrains = {
+      "pyramid_stairs": replace(gen.sub_terrains["pyramid_stairs"], proportion=0.5),
+      "pyramid_stairs_inv": replace(
+        gen.sub_terrains["pyramid_stairs_inv"], proportion=0.5
+      ),
+    }
+    gen.difficulty_range = (0.5, 1.0)
+  return cfg
