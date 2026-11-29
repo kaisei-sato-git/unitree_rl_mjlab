@@ -4,7 +4,7 @@ from dataclasses import replace
 
 from mjlab.envs import ManagerBasedRlEnvCfg
 from mjlab.envs import mdp as envs_mdp
-from mjlab.managers import TerminationTermCfg
+from mjlab.managers import RewardTermCfg, TerminationTermCfg
 from mjlab.managers.event_manager import EventTermCfg
 from mjlab.sensor import ContactMatch, ContactSensorCfg, RayCastSensorCfg
 from src.assets.robots import (
@@ -263,4 +263,61 @@ def unitree_go2_rough_blind_gradual_env_cfg(
         }
       )
     cfg.curriculum["command_vel"].params["velocity_stages"] = stages
+  return cfg
+
+
+def unitree_go2_rough_blind_lenient_env_cfg(
+  play: bool = False,
+) -> ManagerBasedRlEnvCfg:
+  """Rough-Blind with lenient contact termination and a capped command range.
+
+  - Termination: only base (trunk) contact with the terrain ends the episode
+    (plus the 70 deg fell_over check). Hip/thigh/calf contacts, e.g. shins
+    bumping stair edges, are penalized instead, so the policy can learn to
+    recover from stumbles.
+  - Commands: fixed at forward -0.7..1.4 m/s and lateral +-0.7 m/s. In the
+    Gradual run the terrain level kept rising up to 1.4 m/s and collapsed
+    once the range reached 1.6 m/s.
+  """
+  cfg = unitree_go2_rough_blind_env_cfg(play=play)
+
+  # Split the non-foot contact sensor into base (terminate) and legs (penalty).
+  sensors = list(cfg.scene.sensors or ())
+  idx = next(i for i, s in enumerate(sensors) if s.name == "nonfoot_ground_touch")
+  nonfoot = sensors[idx]
+  assert isinstance(nonfoot, ContactSensorCfg)
+  base_touch = replace(
+    nonfoot,
+    name="base_ground_touch",
+    primary=replace(nonfoot.primary, pattern=r".*base\d_collision$", exclude=()),
+  )
+  leg_touch = replace(
+    nonfoot,
+    name="leg_ground_touch",
+    primary=replace(
+      nonfoot.primary,
+      pattern=r".*(FL|FR|RL|RR)_(hip|thigh|calf\d)_collision$",
+      exclude=(),
+    ),
+  )
+  sensors[idx : idx + 1] = [base_touch, leg_touch]
+  cfg.scene.sensors = tuple(sensors)
+
+  cfg.terminations["illegal_contact"].params["sensor_name"] = base_touch.name
+  # Counts substeps (0-4 per step) with any leg contact force above 10 N.
+  cfg.rewards["leg_contact"] = RewardTermCfg(
+    func=mdp.self_collision_cost,
+    weight=-1.0,
+    params={"sensor_name": leg_touch.name, "force_threshold": 10.0},
+  )
+
+  if "command_vel" in cfg.curriculum:  # Play mode clears all curricula.
+    cfg.curriculum["command_vel"].params["velocity_stages"] = [
+      {
+        "step": 0,
+        "lin_vel_x": (-0.7, 1.4),
+        "lin_vel_y": (-0.7, 0.7),
+        "ang_vel_z": (-1.0, 1.0),
+      }
+    ]
   return cfg
