@@ -323,20 +323,40 @@ def unitree_go2_rough_blind_lenient_env_cfg(
   return cfg
 
 
-def _use_stairs20_terrain(cfg: ManagerBasedRlEnvCfg) -> None:
-  """Stairs up to 20 cm in 20 curriculum rows (about 1 cm per row)."""
+def _use_tall_stairs_terrain(
+  cfg: ManagerBasedRlEnvCfg, max_step: float, num_rows: int
+) -> None:
+  """Stairs up to `max_step` [m] in `num_rows` curriculum rows.
+
+  Row r has difficulty r / (num_rows - 1) and the step height grows linearly with
+  it, so choose num_rows ~ max_step / 1 cm to keep about 1 cm per row (the
+  default is 10 rows up to 10 cm). Other terrain types reach their old maximum
+  at the last row.
+  """
   assert cfg.scene.terrain is not None
   gen = cfg.scene.terrain.terrain_generator
   assert gen is not None
   # New dict: sub_terrains is shared with ROUGH_TERRAINS_CFG (shallow copy).
   subs = dict(gen.sub_terrains)
   for name in ("pyramid_stairs", "pyramid_stairs_inv"):
-    subs[name] = replace(subs[name], step_height_range=(0.0, 0.2))
+    subs[name] = replace(subs[name], step_height_range=(0.0, max_step))
   gen.sub_terrains = subs
-  # Row r has difficulty r / (num_rows - 1). With 20 rows the stairs grow by
-  # ~1.05 cm per row, about the same as the default 10 rows up to 10 cm.
-  # Other terrain types reach their old maximum at the last row.
-  gen.num_rows = 20
+  gen.num_rows = num_rows
+
+
+def _use_stairs_play_terrain(cfg: ManagerBasedRlEnvCfg) -> None:
+  """Play terrain: stairs only (half up, half down), difficulty 0.5-1.0."""
+  assert cfg.scene.terrain is not None
+  gen = cfg.scene.terrain.terrain_generator
+  assert gen is not None
+  gen.num_rows = 5
+  gen.sub_terrains = {
+    "pyramid_stairs": replace(gen.sub_terrains["pyramid_stairs"], proportion=0.5),
+    "pyramid_stairs_inv": replace(
+      gen.sub_terrains["pyramid_stairs_inv"], proportion=0.5
+    ),
+  }
+  gen.difficulty_range = (0.5, 1.0)
 
 
 def unitree_go2_rough_blind_stairs20_env_cfg(
@@ -352,18 +372,49 @@ def unitree_go2_rough_blind_stairs20_env_cfg(
   - Play: stairs only, difficulty 0.5-1.0 (10-20 cm steps).
   """
   cfg = unitree_go2_rough_blind_lenient_env_cfg(play=play)
-  _use_stairs20_terrain(cfg)
+  _use_tall_stairs_terrain(cfg, max_step=0.2, num_rows=20)
   cfg.rewards["foot_clearance"].params["target_height"] = 0.15
   if play:
-    assert cfg.scene.terrain is not None
-    gen = cfg.scene.terrain.terrain_generator
-    assert gen is not None
-    gen.num_rows = 5
-    gen.sub_terrains = {
-      "pyramid_stairs": replace(gen.sub_terrains["pyramid_stairs"], proportion=0.5),
-      "pyramid_stairs_inv": replace(
-        gen.sub_terrains["pyramid_stairs_inv"], proportion=0.5
-      ),
-    }
-    gen.difficulty_range = (0.5, 1.0)
+    _use_stairs_play_terrain(cfg)
+  return cfg
+
+
+def unitree_go2_rough_blind_stairs15_env_cfg(
+  play: bool = False,
+) -> ManagerBasedRlEnvCfg:
+  """Rough-Blind-Lenient with stairs up to 15 cm and a faster command range.
+
+  - Terrain: stair step height 0-15 cm over 15 curriculum rows (~1.07 cm/row).
+    The 20 cm run (Stairs20) plateaued at ~5 cm and then degraded.
+  - foot_clearance stays at the default 0.10 m (Stairs20 used 0.15 m without
+    a visible gain).
+  - Commands: forward max 1.4 m/s, then +0.1 m/s every 500 iterations from
+    iteration 9500 to 2.0 m/s at iteration 12000 (backward and lateral stay
+    at 0.7 m/s). Evaluation showed the blind policy climbs by momentum: on
+    10 cm steps 11% got over at 0.8 m/s and 56% at 1.2 m/s. Stage steps use
+    the absolute step counter restored from the checkpoint (model_8999 of the
+    Lenient run: 216072 steps = iteration ~9003).
+  - Play: stairs only, difficulty 0.5-1.0 (7.5-15 cm steps).
+  """
+  cfg = unitree_go2_rough_blind_lenient_env_cfg(play=play)
+  _use_tall_stairs_terrain(cfg, max_step=0.15, num_rows=15)
+  if "command_vel" in cfg.curriculum:  # Play mode clears all curricula.
+    stages: list[dict] = [
+      {
+        "step": 0,
+        "lin_vel_x": (-0.7, 1.4),
+        "lin_vel_y": (-0.7, 0.7),
+        "ang_vel_z": (-1.0, 1.0),
+      }
+    ]
+    for k in range(1, 7):
+      it = 9500 + (k - 1) * _GRADUAL_STAGE_ITERS
+      stages.append(
+        {"step": it * _STEPS_PER_ITER, "lin_vel_x": (-0.7, 1.4 + 0.1 * k)}
+      )
+    cfg.curriculum["command_vel"].params["velocity_stages"] = stages
+  if play:
+    _use_stairs_play_terrain(cfg)
+    twist = cfg.commands["twist"]
+    twist.ranges = replace(twist.ranges, lin_vel_x=(-0.7, 2.0))
   return cfg

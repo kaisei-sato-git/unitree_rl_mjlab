@@ -1,4 +1,4 @@
-"""Headless stairs evaluation: fixed forward command (0.8 m/s, 8 s), one step height.
+"""Headless stairs evaluation: fixed forward command (env SPEED, default 0.8 m/s, 8 s), one step height.
 
 Usage: python scripts/eval_stairs.py <difficulty 0.25=5cm .. 1.0=20cm> <up|down> <ckpt.pt> [...]
 Prints mean forward distance, % of robots that went > 4 m, % that ever tilted > 70 deg.
@@ -21,6 +21,8 @@ diff = float(sys.argv[1])  # 0.25 -> 5 cm, 1.0 -> 20 cm
 kind = sys.argv[2]  # up | down
 ckpts = sys.argv[3:]
 N, STEPS = 400, 400  # 8 s at 50 Hz
+import os
+SPEED = float(os.environ.get("SPEED", "0.8"))  # forward command [m/s]
 cfg = load_env_cfg("Unitree-GO2-Rough-Blind-Stairs20", play=True)
 cfg.seed = 0
 cfg.scene.num_envs = N
@@ -30,7 +32,7 @@ key = "pyramid_stairs_inv" if kind == "up" else "pyramid_stairs"
 gen.sub_terrains = {key: replace(gen.sub_terrains[key], proportion=1.0)}
 cfg.terminations = {}
 c = cfg.commands["twist"]
-c.ranges = replace(c.ranges, lin_vel_x=(0.8, 0.8), lin_vel_y=(0.0, 0.0), ang_vel_z=(0.0, 0.0), heading=None)
+c.ranges = replace(c.ranges, lin_vel_x=(SPEED, SPEED), lin_vel_y=(0.0, 0.0), ang_vel_z=(0.0, 0.0), heading=None)
 c.heading_command = False; c.rel_standing_envs = 0.0; c.resampling_time_range = (1e6, 1e6)
 if hasattr(c, "init_velocity_prob"): c.init_velocity_prob = 0.0
 env = RslRlVecEnvWrapper(ManagerBasedRlEnv(cfg=cfg, device=dev), clip_actions=None)
@@ -49,5 +51,5 @@ for ck in ckpts:
   # forward = initial heading direction
   w, x, y, z = q0.unbind(-1); yaw = torch.atan2(2*(w*z + x*y), 1 - 2*(y*y + z*z))
   fwd = d[:, 0]*torch.cos(yaw) + d[:, 1]*torch.sin(yaw)
-  print(f"{kind:4s} step={diff*20:4.1f}cm {ck.split('/')[-2][:22]}/{ck.split('/')[-1]:14s} fwd={fwd.mean():5.2f}m reach4m={(fwd>4).float().mean()*100:5.1f}% fell={fell.float().mean()*100:5.1f}% dz={d[:,2].mean():+.2f}", flush=True)
+  print(f"v={SPEED} {kind:4s} step={diff*20:4.1f}cm {ck.split('/')[-2][:22]}/{ck.split('/')[-1]:14s} fwd={fwd.mean():5.2f}m reach4m={(fwd>4).float().mean()*100:5.1f}% fell={fell.float().mean()*100:5.1f}% dz={d[:,2].mean():+.2f}", flush=True)
 env.close()
