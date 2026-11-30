@@ -368,6 +368,34 @@ def unitree_go2_biped_cushion_env_cfg(play: bool = False) -> ManagerBasedRlEnvCf
   return cfg
 
 
+def unitree_go2_biped_cushion_robust_env_cfg(
+  play: bool = False,
+) -> ManagerBasedRlEnvCfg:
+  """Hold the cushion in place, robust to pushes and gentle on the hind thighs.
+
+  For the real robot (walking with the cushion was dropped, notes 10/11):
+  - Random horizontal pushes up to 0.5 m/s every 4-7 s (20 s episodes).
+  - Extra torque penalty on the hind thigh joints (the hip-pitch joints that
+    carry the body weight; about 33% of the 23.5 Nm limit while standing).
+  """
+  cfg = unitree_go2_biped_cushion_env_cfg(play=play)
+  cfg.episode_length_s = 20.0
+  cfg.events["push_robot"] = EventTermCfg(
+    func=mdp.push_by_setting_velocity,
+    mode="interval",
+    interval_range_s=(4.0, 7.0),
+    params={"velocity_range": {"x": (-0.5, 0.5), "y": (-0.5, 0.5)}},
+  )
+  cfg.rewards["hind_thigh_torque"] = RewardTermCfg(
+    func=mdp.joint_torques_l2,
+    weight=-2e-3,
+    params={
+      "asset_cfg": SceneEntityCfg("robot", actuator_names=(r"R[LR]_thigh_joint",))
+    },
+  )
+  return cfg
+
+
 ##
 # Stage 4: walk while holding the cushion (catch first, then walk).
 ##
