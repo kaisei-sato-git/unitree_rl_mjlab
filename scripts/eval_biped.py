@@ -47,8 +47,12 @@ HAS_BOX = "box" in u.scene.entities
 if HAS_BOX:
   from src.tasks.biped.config.go2.env_cfgs import GO2_BOX_MAX_ERROR, GO2_BOX_OFFSET
   from src.tasks.biped.mdp import box_offset_error, load_dropped, load_ref_error
-  VAR = "reset_robot_and_load" in str(cfg.events["reset_base"].func)
-  if VAR:
+  _reset = str(cfg.events["reset_base"].func)
+  VAR = "reset_robot_and_load" in _reset or "reset_robot_and_cushion" in _reset
+  if "reset_robot_and_cushion" in _reset:
+    from src.tasks.biped.config.go2.env_cfgs import GO2_CUSHION_MAX_ERROR as GO2_LOAD_MAX_ERROR
+    from src.tasks.biped.config.go2.env_cfgs import GO2_CUSHION_MIN_BASE_X as GO2_LOAD_MIN_BASE_X
+  elif VAR:
     from src.tasks.biped.config.go2.env_cfgs import GO2_LOAD_MAX_ERROR, GO2_LOAD_MIN_BASE_X
 for ck in sys.argv[1:]:
   actor, _ = load_actor(str(REPO / ck) if not ck.startswith("/") else ck, dev)
@@ -99,7 +103,7 @@ for ck in sys.argv[1:]:
     mass = u.sim.model.body_mass[:, u.scene["box"].indexing.body_ids[0]]
     bins = [(0.0, 0.7), (0.7, 1.4), (1.4, 9.0)]
     by = "/".join(f"{dropped[(mass >= a) & (mass < b)].float().mean()*100:3.0f}" for a, b in bins)
-    if VAR:
+    if VAR and hasattr(u, "load_shape"):
       by += " box/cyl/sph " + "/".join(f"{dropped[u.load_shape == k].float().mean()*100:3.0f}" for k in range(3))
     boxs = f"box_dropped={dropped.float().mean()*100:5.1f}% (light/mid/heavy {by}%) box_err={box_err[keep].mean()/STEPS*100 if keep.any() else float('nan'):.1f}cm "
   print(f"PUSH={PUSH} {boxs}{ck.split('/')[-2][:26]}/{ck.split('/')[-1]:14s} fell={fell.float().mean()*100:5.1f}% "

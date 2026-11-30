@@ -294,3 +294,75 @@ def unitree_go2_biped_carry_var_env_cfg(play: bool = False) -> ManagerBasedRlEnv
       },
     )
   return cfg
+
+
+##
+# Stage 3c: a large soft cushion (flattened ellipsoid, ~20 x 35 x 30 cm:
+# half of the Go2 height, about the Go2 width) dropped from ~10 cm.
+# Front legs: thighs forward (0.3), shins raised (-1.2); the cushion rests on
+# the thighs/shins and leans on the head (frozen-robot drop tests in
+# notes/mjlab/09_biped_cushion.md). A V-shaped hug in front of the belly does
+# not fit a 30 cm thick cushion (its top hits the head).
+##
+
+GO2_CUSHION_FRONT_POS = {"F[LR]_thigh_joint": 0.3, "F[LR]_calf_joint": -1.2}
+GO2_CUSHION_SEMI = (0.10, 0.175, 0.15)  # base frame: x up, y lateral, z back
+GO2_CUSHION_REF = (0.30, 0.0, -0.225)  # typical resting center (base frame)
+# Start: first touch is at x ~0.39 (z -0.21) -> 10 cm above.
+GO2_CUSHION_START = (0.49, 0.0, -0.21)
+GO2_CUSHION_MAX_ERROR = 0.25
+GO2_CUSHION_MIN_BASE_X = 0.10
+
+
+def get_cushion_spec() -> mujoco.MjSpec:
+  spec = mujoco.MjSpec()
+  body = spec.worldbody.add_body(name="box")
+  body.add_freejoint(name="box_joint")
+  body.add_geom(
+    name="cushion",
+    type=mujoco.mjtGeom.mjGEOM_ELLIPSOID,
+    size=GO2_CUSHION_SEMI,
+    mass=1.0,
+    friction=(0.8, 0.005, 0.0001),
+    condim=3,
+    # Soft contact (sinks in a little, little bounce). priority 2 > robot
+    # geoms (0, feet 1) so these parameters are used for robot-cushion contacts.
+    priority=2,
+    solref=(0.05, 1.0),
+    solimp=(0.6, 0.95, 0.03, 0.5, 2.0),
+    rgba=(0.95, 0.85, 0.7, 1.0),
+  )
+  return spec
+
+
+def unitree_go2_biped_cushion_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
+  """Stand on the hind legs and hold a soft cushion dropped from ~10 cm."""
+  cfg = unitree_go2_biped_carry_var_env_cfg(play=play)
+  robot = cfg.scene.entities["robot"]
+  robot.init_state = replace(
+    robot.init_state,
+    joint_pos={**robot.init_state.joint_pos, **GO2_CUSHION_FRONT_POS},
+  )
+  cfg.scene.entities["box"] = EntityCfg(spec_fn=get_cushion_spec)
+
+  pose_range = cfg.events["reset_base"].params["pose_range"]
+  cfg.events["reset_base"] = EventTermCfg(
+    func=mdp.reset_robot_and_cushion,
+    mode="reset",
+    params={
+      "pose_range": pose_range,
+      "semi_axes": GO2_CUSHION_SEMI,
+      "size_scale": (0.9, 1.1),
+      "ref": GO2_CUSHION_REF,
+      "start": GO2_CUSHION_START,
+      "jitter": (0.0, 0.02, 0.01),
+      "max_rot_deg": 5.0,
+      "mass_range": (0.1, 2.0),
+    },
+  )
+  cfg.rewards["load_held"].params["std"] = 0.08
+  drop = {"max_error": GO2_CUSHION_MAX_ERROR, "min_base_x": GO2_CUSHION_MIN_BASE_X}
+  cfg.terminations["load_dropped"].params.update(drop)
+  for name in ("success", "standing_time"):
+    cfg.metrics[name].params.update(drop)
+  return cfg

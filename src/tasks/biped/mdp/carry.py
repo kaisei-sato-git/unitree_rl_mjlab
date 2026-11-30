@@ -333,3 +333,98 @@ def is_standing_with_load(
 ) -> torch.Tensor:
   held = ~load_dropped(env, max_error, min_base_x)
   return is_biped_standing(env, min_height, min_pitch_deg) * held.float()
+
+
+##
+# Cushion: one soft ellipsoid of random size (+-10% per axis), dropped from
+# ~10 cm onto the front legs.
+##
+
+
+@requires_model_fields(
+  "geom_size",
+  "geom_rbound",
+  "geom_aabb",
+  "body_mass",
+  "body_inertia",
+  "body_iquat",
+  recompute=RecomputeLevel.set_const,
+)
+def reset_robot_and_cushion(
+  env: ManagerBasedRlEnv,
+  env_ids: torch.Tensor | None,
+  pose_range: dict[str, tuple[float, float]],
+  semi_axes: tuple[float, float, float],
+  size_scale: tuple[float, float],
+  ref: tuple[float, float, float],
+  start: tuple[float, float, float],
+  jitter: tuple[float, float, float],
+  max_rot_deg: float,
+  mass_range: tuple[float, float],
+  robot_name: str = "robot",
+  load_name: str = "box",
+) -> None:
+  """Reset the robot root, randomize the cushion size/mass, and drop it.
+
+  semi_axes: nominal ellipsoid semi-axes in the base frame (x up, y lateral,
+  z backward). Each axis is scaled by U(size_scale). The cushion starts at
+  start + (semi_x - nominal semi_x, 0, 0) + jitter (base frame), i.e. ~10 cm
+  above where it first touches the front legs/head; env.load_ref = ref.
+  """
+  if env_ids is None:
+    env_ids = torch.arange(env.num_envs, device=env.device, dtype=torch.int)
+  env_ids = env_ids.to(env.device)
+  robot: Entity = env.scene[robot_name]
+  load: Entity = env.scene[load_name]
+  n, dev = len(env_ids), env.device
+  if not hasattr(env, "load_ref"):
+    env.load_ref = torch.zeros(env.num_envs, 3, device=dev)
+
+  r = {k: pose_range.get(k, (0.0, 0.0)) for k in ("x", "y", "z", "roll", "pitch", "yaw")}
+  root = robot.data.default_root_state[env_ids].clone()
+  pos = root[:, 0:3] + env.scene.env_origins[env_ids]
+  pos[:, 0] += _uniform(*r["x"], n, dev)
+  pos[:, 1] += _uniform(*r["y"], n, dev)
+  pos[:, 2] += _uniform(*r["z"], n, dev)
+  quat = quat_mul(
+    root[:, 3:7],
+    quat_from_euler_xyz(
+      _uniform(*r["roll"], n, dev), _uniform(*r["pitch"], n, dev), _uniform(*r["yaw"], n, dev)
+    ),
+  )
+  zeros = torch.zeros(n, 6, device=dev)
+  robot.write_root_state_to_sim(torch.cat([pos, quat, zeros], dim=-1), env_ids=env_ids)
+
+  # Size and inertia (solid ellipsoid: I_x = m (b^2 + c^2) / 5, ...).
+  semi = torch.tensor(semi_axes, device=dev) * torch.stack(
+    [_uniform(*size_scale, n, dev) for _ in range(3)], dim=1
+  )
+  gid = load.indexing.geom_ids[0]
+  env.sim.model.geom_size[env_ids, gid] = semi
+  from mjlab.envs.mdp.dr.geom import _recompute_geom_bounds
+
+  _recompute_geom_bounds(
+    env, env_ids.to(dtype=torch.int), SceneEntityCfg(load_name, geom_names=(".*",))
+  )
+  bid = load.indexing.body_ids[0]
+  m = _uniform(*mass_range, n, dev)
+  a2, b2, c2 = semi[:, 0] ** 2, semi[:, 1] ** 2, semi[:, 2] ** 2
+  env.sim.model.body_mass[env_ids, bid] = m
+  env.sim.model.body_inertia[env_ids, bid] = torch.stack([b2 + c2, a2 + c2, a2 + b2], 1) * (m / 5.0)[:, None]
+  iquat = torch.zeros(n, 4, device=dev)
+  iquat[:, 0] = 1.0
+  env.sim.model.body_iquat[env_ids, bid] = iquat
+
+  env.load_ref[env_ids] = torch.tensor(ref, device=dev)
+  st = torch.tensor(start, device=dev).repeat(n, 1)
+  st[:, 0] += semi[:, 0] - semi_axes[0]
+  for k in range(3):
+    st[:, k] += _uniform(-jitter[k], jitter[k], n, dev)
+  ang = math.radians(max_rot_deg)
+  load_quat = quat_mul(
+    quat,
+    quat_from_euler_xyz(_uniform(-ang, ang, n, dev), _uniform(-ang, ang, n, dev), _uniform(-ang, ang, n, dev)),
+  )
+  load.write_root_state_to_sim(
+    torch.cat([pos + quat_apply(quat, st), load_quat, zeros], dim=-1), env_ids=env_ids
+  )
