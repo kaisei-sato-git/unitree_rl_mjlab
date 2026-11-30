@@ -89,7 +89,10 @@ for ck in sys.argv[1:]:
   boxs = ""
   if HAS_BOX:
     keep = ok & ~dropped
-    boxs = f"box_dropped={dropped.float().mean()*100:5.1f}% box_err={box_err[keep].mean()/STEPS*100 if keep.any() else float('nan'):.1f}cm "
+    mass = u.sim.model.body_mass[:, u.scene["box"].indexing.body_ids[0]]
+    bins = [(0.0, 0.7), (0.7, 1.4), (1.4, 9.0)]
+    by = "/".join(f"{dropped[(mass >= a) & (mass < b)].float().mean()*100:3.0f}" for a, b in bins)
+    boxs = f"box_dropped={dropped.float().mean()*100:5.1f}% (light/mid/heavy {by}%) box_err={box_err[keep].mean()/STEPS*100 if keep.any() else float('nan'):.1f}cm "
   print(f"PUSH={PUSH} {boxs}{ck.split('/')[-2][:26]}/{ck.split('/')[-1]:14s} fell={fell.float().mean()*100:5.1f}% "
         f"drift={drift[ok].mean() if ok.any() else float('nan'):.2f}m "
         f"|pitch-90|={dev_pitch[ok].mean()/STEPS if ok.any() else float('nan'):4.1f}deg "
