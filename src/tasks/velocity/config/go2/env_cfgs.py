@@ -331,7 +331,7 @@ def _use_tall_stairs_terrain(
   Row r has difficulty r / (num_rows - 1) and the step height grows linearly with
   it, so choose num_rows ~ max_step / 1 cm to keep about 1 cm per row (the
   default is 10 rows up to 10 cm). Other terrain types reach their old maximum
-  at the last row.
+  at the last row. Use an even num_rows: see the Stairs15 config.
   """
   assert cfg.scene.terrain is not None
   gen = cfg.scene.terrain.terrain_generator
@@ -384,7 +384,7 @@ def unitree_go2_rough_blind_stairs15_env_cfg(
 ) -> ManagerBasedRlEnvCfg:
   """Rough-Blind-Lenient with stairs up to 15 cm and a faster command range.
 
-  - Terrain: stair step height 0-15 cm over 15 curriculum rows (~1.07 cm/row).
+  - Terrain: stair step height 0-15 cm over 16 curriculum rows (1.0 cm/row).
     The 20 cm run (Stairs20) plateaued at ~5 cm and then degraded.
   - foot_clearance stays at the default 0.10 m (Stairs20 used 0.15 m without
     a visible gain).
@@ -397,7 +397,10 @@ def unitree_go2_rough_blind_stairs15_env_cfg(
   - Play: stairs only, difficulty 0.5-1.0 (7.5-15 cm steps).
   """
   cfg = unitree_go2_rough_blind_lenient_env_cfg(play=play)
-  _use_tall_stairs_terrain(cfg, max_step=0.15, num_rows=15)
+  # 16 rows: 1.0 cm per row. An odd row count puts a tile center (the top of a
+  # stair pyramid) at the world origin, where the robot is placed when the sim
+  # is created; that start state had 62 contacts, above nconmax = 24.
+  _use_tall_stairs_terrain(cfg, max_step=0.15, num_rows=16)
   if "command_vel" in cfg.curriculum:  # Play mode clears all curricula.
     stages: list[dict] = [
       {
