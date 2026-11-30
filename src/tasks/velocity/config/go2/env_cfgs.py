@@ -421,3 +421,25 @@ def unitree_go2_rough_blind_stairs15_env_cfg(
     twist = cfg.commands["twist"]
     twist.ranges = replace(twist.ranges, lin_vel_x=(-0.7, 2.0))
   return cfg
+
+
+def unitree_go2_rough_blind_stairs15_v15_env_cfg(
+  play: bool = False,
+) -> ManagerBasedRlEnvCfg:
+  """Stairs15 with the forward command capped at a fixed 1.5 m/s.
+
+  In the Stairs15 run the terrain level peaked right after the cap reached
+  1.6 m/s (iteration 10000) and then collapsed. This keeps the last stage that
+  worked (1.5 m/s) for the whole run, so only the terrain keeps getting harder.
+  """
+  cfg = unitree_go2_rough_blind_stairs15_env_cfg(play=play)
+  if "command_vel" in cfg.curriculum:  # Play mode clears all curricula.
+    cfg.curriculum["command_vel"].params["velocity_stages"] = [
+      {
+        "step": 0,
+        "lin_vel_x": (-0.7, 1.5),
+        "lin_vel_y": (-0.7, 0.7),
+        "ang_vel_z": (-1.0, 1.0),
+      }
+    ]
+  return cfg
