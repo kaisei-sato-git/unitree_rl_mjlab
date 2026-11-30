@@ -147,3 +147,31 @@ def is_biped_standing(
   up = -asset.data.projected_gravity_b[:, 0] >= math.sin(math.radians(min_pitch_deg))
   high = base_height(env, asset_cfg) >= min_height
   return (up & high).float()
+
+
+def single_foot_air_time(
+  env: ManagerBasedRlEnv,
+  sensor_name: str,
+  command_name: str,
+  threshold_min: float = 0.05,
+  threshold_max: float = 0.5,
+  command_threshold: float = 0.1,
+) -> torch.Tensor:
+  """1 while exactly one of the two hind feet is in the air for 0.05-0.5 s.
+
+  Rewards alternating steps (not hopping with both feet, which mjlab's
+  feet_air_time would also reward). Only active while a walking command is
+  given (|v_xy| + |w_z| > command_threshold).
+  """
+  from mjlab.sensor import ContactSensor
+
+  sensor: ContactSensor = env.scene[sensor_name]
+  air = sensor.data.current_air_time
+  assert air is not None
+  in_air = air > 0.0
+  one_up = in_air.sum(dim=1) == 1
+  in_range = ((air > threshold_min) & (air < threshold_max)).any(dim=1)
+  command = env.command_manager.get_command(command_name)
+  assert command is not None
+  active = (torch.norm(command[:, :2], dim=1) + torch.abs(command[:, 2])) > command_threshold
+  return (one_up & in_range & active).float()

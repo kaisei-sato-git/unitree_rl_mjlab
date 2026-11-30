@@ -366,3 +366,72 @@ def unitree_go2_biped_cushion_env_cfg(play: bool = False) -> ManagerBasedRlEnvCf
   for name in ("success", "standing_time"):
     cfg.metrics[name].params.update(drop)
   return cfg
+
+
+##
+# Stage 4: walk while holding the cushion (catch first, then walk).
+##
+
+
+def unitree_go2_biped_cushion_walk_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
+  """Catch the cushion (zero command for 1.5-3 s), then follow walking commands.
+
+  Commands (forward = belly direction): forward -0.2..0.3 m/s, yaw +-0.5 rad/s,
+  no lateral; resampled every 3-6 s, 20% of them zero. Adds an alternating
+  step reward (one hind foot in the air for 0.05-0.5 s) and a foot-slip
+  penalty, both only while walking is commanded.
+  """
+  cfg = unitree_go2_biped_cushion_env_cfg(play=play)
+  cfg.episode_length_s = 20.0
+
+  cfg.commands["twist"] = mdp.HoldThenVelocityCommandCfg(
+    entity_name="robot",
+    resampling_time_range=(3.0, 6.0),
+    rel_standing_envs=0.2,
+    heading_command=False,
+    debug_vis=False,
+    hold_time_range=(1.5, 3.0),
+    ranges=mdp.HoldThenVelocityCommandCfg.Ranges(
+      lin_vel_x=(-0.2, 0.3),
+      lin_vel_y=(0.0, 0.0),
+      ang_vel_z=(-0.5, 0.5),
+    ),
+  )
+  if play:
+    # The viser joystick needs a non-zero max for every axis.
+    cmd = cfg.commands["twist"]
+    cmd.ranges = replace(cmd.ranges, lin_vel_y=(-0.1, 0.1))
+    cmd.rel_standing_envs = 0.0
+
+  hind_feet = ContactSensorCfg(
+    name="hind_feet_contact",
+    primary=ContactMatch(
+      mode="geom", entity="robot", pattern=r"^R[LR]_foot_collision$"
+    ),
+    secondary=ContactMatch(mode="body", pattern="terrain"),
+    fields=("found", "force"),
+    reduce="netforce",
+    num_slots=1,
+    track_air_time=True,
+  )
+  cfg.scene.sensors = (cfg.scene.sensors or ()) + (hind_feet,)
+
+  track = cfg.rewards["track_velocity"]
+  track.weight = 2.0
+  track.params["lin_std"] = 0.2
+  cfg.rewards["single_foot_air_time"] = RewardTermCfg(
+    func=mdp.single_foot_air_time,
+    weight=0.5,
+    params={"sensor_name": "hind_feet_contact", "command_name": "twist"},
+  )
+  cfg.rewards["foot_slip"] = RewardTermCfg(
+    func=mdp.feet_slip,
+    weight=-0.25,
+    params={
+      "sensor_name": "hind_feet_contact",
+      "command_name": "twist",
+      "command_threshold": 0.1,
+      "asset_cfg": SceneEntityCfg("robot", site_names=("RL", "RR")),
+    },
+  )
+  return cfg
