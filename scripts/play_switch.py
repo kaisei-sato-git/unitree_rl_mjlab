@@ -33,9 +33,11 @@ import torch
 import tyro
 from tensordict import TensorDict
 
+# Best blind rough-terrain policy so far (Stairs15-V15 run, 2026-11-30): climbs
+# 10 cm steps (87% at 1.2 m/s), descends 15 cm steps.
 WALK_CKPT = (
-  "logs/rsl_rl/go2_velocity/2026-11-29_10-46-01_lenient4096_from6000_it9000/"
-  "model_7000.pt"
+  "logs/rsl_rl/go2_velocity/2026-11-30_13-58-27_stairs15v15_4096_from10000_it14000/"
+  "model_10600.pt"
 )
 RECOVERY_CKPT = (
   "logs/rsl_rl/go2_recovery/2026-11-29_21-57-22_rec4096_it2000/model_1999.pt"
