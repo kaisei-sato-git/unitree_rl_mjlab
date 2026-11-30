@@ -311,6 +311,15 @@ def unitree_go2_rough_blind_lenient_env_cfg(
     params={"sensor_name": leg_touch.name, "force_threshold": 10.0},
   )
 
+  # A diverged physics state (NaN/Inf) in one of the 4096 worlds stopped the
+  # Stairs15-V15 run at iteration ~11006 (rsl-rl raises on NaN observations).
+  # End such episodes so the world is fully reset (mjwarp.reset_data), and
+  # sanitize observations as a fallback; "warn" prints each occurrence.
+  # Rewards are already sanitized by the reward manager.
+  cfg.terminations["nan_state"] = TerminationTermCfg(func=envs_mdp.nan_detection)
+  for group in cfg.observations.values():
+    group.nan_policy = "warn"
+
   if "command_vel" in cfg.curriculum:  # Play mode clears all curricula.
     cfg.curriculum["command_vel"].params["velocity_stages"] = [
       {
