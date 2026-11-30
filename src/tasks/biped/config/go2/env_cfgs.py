@@ -91,6 +91,12 @@ def unitree_go2_biped_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
   if play:
     cfg.episode_length_s = 20.0
     cfg.observations["actor"].enable_corruption = False
+    # The viser joystick needs a non-zero max (its slider min is 0.1). The
+    # command stays zero: rel_standing_envs = 1.0 and the joystick is off.
+    twist = cfg.commands["twist"]
+    twist.ranges = replace(
+      twist.ranges, lin_vel_x=(-0.1, 0.1), lin_vel_y=(-0.1, 0.1), ang_vel_z=(-0.1, 0.1)
+    )
 
   return cfg
 
