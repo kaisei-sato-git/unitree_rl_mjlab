@@ -7,7 +7,9 @@ Prints (quiet = 1-5 s before the push: mean |torque| and % of time above 90% of 
 mean horizontal drift from the start [m], mean |pitch - 90|, max |actuator
 torque| per joint type as % of the limit (hip/thigh 23.5 Nm, calf 45 Nm),
 and hind-foot contact switches per second (stepping rate).
-Usage: PUSH=0.5 python scripts/eval_biped.py <ckpt.pt> [...]
+With a box task (TASK=Unitree-GO2-Biped-Carry) also prints % that dropped the box
+(> 0.15 m from the holding position) and the mean box offset error of the others.
+Usage: [TASK=...] PUSH=0.5 python scripts/eval_biped.py <ckpt.pt> [...]
 """
 import math, os, sys
 from pathlib import Path
@@ -25,7 +27,8 @@ torch.set_num_threads(1)
 dev = "cuda:0"
 N, STEPS, PUSH_STEP = 256, 1000, 250  # 20 s at 50 Hz, push at 5 s
 PUSH = float(os.environ.get("PUSH", "0.5"))
-cfg = load_env_cfg("Unitree-GO2-Biped", play=True)
+TASK = os.environ.get("TASK", "Unitree-GO2-Biped")
+cfg = load_env_cfg(TASK, play=True)
 cfg.seed = 0
 cfg.scene.num_envs = N
 cfg.episode_length_s = 1e6
@@ -39,6 +42,10 @@ limit = torch.tensor([45.0 if "calf" in n else 23.5 for n in names], device=dev)
 kinds = {k: [i for i, n in enumerate(names) if k in n and n.startswith(side)]
          for k in ("hip", "thigh", "calf") for side in ("R",)}
 front = [i for i, n in enumerate(names) if n.startswith("F")]
+HAS_BOX = "box" in u.scene.entities
+if HAS_BOX:
+  from src.tasks.biped.config.go2.env_cfgs import GO2_BOX_MAX_ERROR, GO2_BOX_OFFSET
+  from src.tasks.biped.mdp import box_offset_error
 for ck in sys.argv[1:]:
   actor, _ = load_actor(str(REPO / ck) if not ck.startswith("/") else ck, dev)
   obs, _ = env.reset()
@@ -49,6 +56,7 @@ for ck in sys.argv[1:]:
   dev_pitch = torch.zeros(N, device=dev)
   foot_site = [robot.site_names.index(s) for s in ("RL", "RR")] if hasattr(robot, "site_names") else None
   prev_c = None; switches = torch.zeros(N, device=dev)
+  dropped = torch.zeros(N, dtype=torch.bool, device=dev); box_err = torch.zeros(N, device=dev)
   with torch.no_grad():
     for t in range(STEPS):
       if t == PUSH_STEP and PUSH > 0:
@@ -61,6 +69,9 @@ for ck in sys.argv[1:]:
       up = -robot.data.projected_gravity_b[:, 0]
       touch = u.scene[fall_sensor].data.found.sum(-1) > 0
       fell |= touch | (up < math.sin(math.radians(45)))
+      if HAS_BOX:
+        e = box_offset_error(u, GO2_BOX_OFFSET); box_err += e
+        dropped |= e > GO2_BOX_MAX_ERROR
       dev_pitch += torch.rad2deg(torch.acos(up.clamp(-1, 1))).abs()
       tq_abs = robot.data.qfrc_actuator.abs()
       tmax = torch.maximum(tmax, tq_abs.max(0).values)
@@ -75,7 +86,11 @@ for ck in sys.argv[1:]:
   ok = ~fell
   pct = (tmax / limit * 100)
   tq = " ".join(f"{k}{pct[v].max():3.0f}%" for k, v in kinds.items())
-  print(f"PUSH={PUSH} {ck.split('/')[-2][:26]}/{ck.split('/')[-1]:14s} fell={fell.float().mean()*100:5.1f}% "
+  boxs = ""
+  if HAS_BOX:
+    keep = ok & ~dropped
+    boxs = f"box_dropped={dropped.float().mean()*100:5.1f}% box_err={box_err[keep].mean()/STEPS*100 if keep.any() else float('nan'):.1f}cm "
+  print(f"PUSH={PUSH} {boxs}{ck.split('/')[-2][:26]}/{ck.split('/')[-1]:14s} fell={fell.float().mean()*100:5.1f}% "
         f"drift={drift[ok].mean() if ok.any() else float('nan'):.2f}m "
         f"|pitch-90|={dev_pitch[ok].mean()/STEPS if ok.any() else float('nan'):4.1f}deg "
         f"maxtorque(hind) {tq} front{pct[front].max():3.0f}% "

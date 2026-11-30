@@ -2,8 +2,16 @@
 
 from dataclasses import replace
 
+import mujoco
+
+import src.tasks.biped.mdp as mdp
 from mjlab.entity import EntityCfg
 from mjlab.envs import ManagerBasedRlEnvCfg
+from mjlab.managers.event_manager import EventTermCfg
+from mjlab.managers.metrics_manager import MetricsTermCfg
+from mjlab.managers.reward_manager import RewardTermCfg
+from mjlab.managers.scene_entity_config import SceneEntityCfg
+from mjlab.managers.termination_manager import TerminationTermCfg
 from mjlab.sensor import ContactMatch, ContactSensorCfg
 from src.assets.robots import get_go2_robot_cfg
 from src.tasks.biped.biped_env_cfg import make_biped_env_cfg
@@ -84,4 +92,105 @@ def unitree_go2_biped_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
     cfg.episode_length_s = 20.0
     cfg.observations["actor"].enable_corruption = False
 
+  return cfg
+
+
+##
+# Stage 3a: stand on the hind legs and hold a box on the front legs.
+##
+
+# Front legs as a tray: thighs forward and tilted up 0.3 rad (towards the
+# chest), shins raised as a lip (calf -1.15 keeps 0.22 rad from the soft
+# joint limit -0.93). The box rests on both front thighs between
+# the head and the shins (checked by forward kinematics: no penetration).
+GO2_CARRY_FRONT_POS = {"F[LR]_thigh_joint": -0.3, "F[LR]_calf_joint": -1.15}
+# Box half sizes in the base frame (x = up when standing, y = lateral,
+# z = backward; the belly faces -z): 10 cm tall, 32 cm wide, 7 cm deep.
+GO2_BOX_HALF_SIZE = (0.05, 0.16, 0.035)
+# Box center in the base frame at reset (on top of the front thighs).
+GO2_BOX_OFFSET = (0.323, 0.0, -0.1435)
+# The box counts as dropped (terminate) beyond this distance from the offset.
+GO2_BOX_MAX_ERROR = 0.15
+
+
+def get_box_spec() -> mujoco.MjSpec:
+  spec = mujoco.MjSpec()
+  body = spec.worldbody.add_body(name="box")
+  body.add_freejoint(name="box_joint")
+  body.add_geom(
+    name="box_geom",
+    type=mujoco.mjtGeom.mjGEOM_BOX,
+    size=GO2_BOX_HALF_SIZE,
+    mass=1.0,  # Randomized per episode by the box_mass event.
+    friction=(0.8, 0.005, 0.0001),
+    condim=3,
+    rgba=(0.8, 0.55, 0.25, 1.0),
+  )
+  return spec
+
+
+def unitree_go2_biped_carry_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
+  """Stand on the hind legs while holding a box (0.1-2 kg) on the front legs."""
+  cfg = unitree_go2_biped_env_cfg(play=play)
+
+  robot = cfg.scene.entities["robot"]
+  robot.init_state = replace(
+    robot.init_state,
+    joint_pos={**robot.init_state.joint_pos, **GO2_CARRY_FRONT_POS},
+  )
+  cfg.scene.entities["box"] = EntityCfg(spec_fn=get_box_spec)
+  cfg.sim.njmax = 400
+
+  # Reset the robot and put the box on the front thighs.
+  pose_range = cfg.events["reset_base"].params["pose_range"]
+  cfg.events["reset_base"] = EventTermCfg(
+    func=mdp.reset_robot_and_box,
+    mode="reset",
+    params={"pose_range": pose_range, "box_offset": GO2_BOX_OFFSET},
+  )
+  # No joint noise on the front legs (the shins would push into the box), but
+  # they must still be reset to the default pose every episode.
+  cfg.events["reset_robot_joints"].params["asset_cfg"] = SceneEntityCfg(
+    "robot", joint_names=("R[LR]_.*_joint",)
+  )
+  cfg.events["reset_front_joints"] = EventTermCfg(
+    func=mdp.reset_joints_by_offset,
+    mode="reset",
+    params={
+      "position_range": (0.0, 0.0),
+      "velocity_range": (0.0, 0.0),
+      "asset_cfg": SceneEntityCfg("robot", joint_names=("F[LR]_.*_joint",)),
+    },
+  )
+  cfg.events["box_mass"] = EventTermCfg(
+    func=mdp.box_mass_uniform,
+    mode="reset",
+    params={"mass_range": (0.1, 2.0), "asset_cfg": SceneEntityCfg("box")},
+  )
+
+  stand = {
+    "min_height": GO2_BIPED_MIN_HEIGHT,
+    "height_std": 0.1,
+    "min_pitch_deg": cfg.rewards["body_up"].params["min_pitch_deg"],
+  }
+  cfg.rewards["box_held"] = RewardTermCfg(
+    func=mdp.box_held,
+    weight=1.0,
+    params={"box_offset": GO2_BOX_OFFSET, "std": 0.05, **stand},
+  )
+  cfg.terminations["box_dropped"] = TerminationTermCfg(
+    func=mdp.box_dropped,
+    params={"box_offset": GO2_BOX_OFFSET, "max_error": GO2_BOX_MAX_ERROR},
+  )
+  for name, reduce in (("success", "last"), ("standing_time", "mean")):
+    cfg.metrics[name] = MetricsTermCfg(
+      func=mdp.is_standing_with_box,
+      reduce=reduce,
+      params={
+        "min_height": GO2_SUCCESS_MIN_HEIGHT,
+        "min_pitch_deg": stand["min_pitch_deg"],
+        "box_offset": GO2_BOX_OFFSET,
+        "max_error": GO2_BOX_MAX_ERROR,
+      },
+    )
   return cfg

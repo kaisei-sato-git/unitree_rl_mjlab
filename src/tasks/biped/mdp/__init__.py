@@ -6,4 +6,5 @@ from src.tasks.velocity.mdp import (  # noqa: F401
   self_collision_cost,
 )
 
+from .carry import *  # noqa: F403
 from .rewards import *  # noqa: F403

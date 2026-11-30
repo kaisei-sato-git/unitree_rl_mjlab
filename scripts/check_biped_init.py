@@ -3,9 +3,10 @@
 Zero action = hold the biped default pose with the PD controller (no balancing).
 Prints, at reset and over time: base pitch, base height, alive fraction, and the
 terminations / reward terms of the first steps.
-Usage: python scripts/check_biped_init.py [num_envs]
+Usage: TASK=Unitree-GO2-Biped-Carry python scripts/check_biped_init.py [num_envs]
+(TASK defaults to Unitree-GO2-Biped; with a box, also prints the box offset error.)
 """
-import math, sys
+import math, os, sys
 from pathlib import Path
 import torch
 REPO = Path(__file__).resolve().parents[1]
@@ -16,7 +17,8 @@ from mjlab.envs import ManagerBasedRlEnv
 from mjlab.tasks.registry import load_env_cfg
 torch.set_num_threads(1)
 N = int(sys.argv[1]) if len(sys.argv) > 1 else 64
-cfg = load_env_cfg("Unitree-GO2-Biped")
+TASK = os.environ.get("TASK", "Unitree-GO2-Biped")
+cfg = load_env_cfg(TASK)
 cfg.seed = 0
 cfg.scene.num_envs = N
 env = ManagerBasedRlEnv(cfg=cfg, device="cuda:0")
@@ -27,6 +29,12 @@ def state(tag):
   h = robot.data.root_link_pos_w[:, 2] - env.scene.env_origins[:, 2]
   print(f"{tag}: pitch {pitch.min():5.1f}..{pitch.max():5.1f} deg (mean {pitch.mean():5.1f}), "
         f"height {h.min():.3f}..{h.max():.3f} m", flush=True)
+  if "box" in env.scene.entities:
+    from src.tasks.biped.config.go2.env_cfgs import GO2_BOX_OFFSET
+    from src.tasks.biped.mdp import box_offset_error
+    e = box_offset_error(env, GO2_BOX_OFFSET)
+    m = env.sim.model.body_mass[:, env.scene["box"].indexing.body_ids[0]]
+    print(f"   box offset error {e.min():.3f}..{e.max():.3f} m (mean {e.mean():.3f}), box mass {m.min():.2f}..{m.max():.2f} kg", flush=True)
 state("reset")
 print("obs dims:", {k: tuple(v.shape) for k, v in env.observation_manager.compute().items()})
 alive = torch.ones(N, dtype=torch.bool, device=env.device)
