@@ -8,7 +8,8 @@ mean horizontal drift from the start [m], mean |pitch - 90|, max |actuator
 torque| per joint type as % of the limit (hip/thigh 23.5 Nm, calf 45 Nm),
 and hind-foot contact switches per second (stepping rate).
 With a box task (TASK=Unitree-GO2-Biped-Carry) also prints % that dropped the box
-(> 0.15 m from the holding position) and the mean box offset error of the others.
+(> 0.15 m from the holding position;
+for Unitree-GO2-Biped-CarryVar: load_dropped, also by shape box/cyl/sph) and the mean box offset error of the others.
 Usage: [TASK=...] PUSH=0.5 python scripts/eval_biped.py <ckpt.pt> [...]
 """
 import math, os, sys
@@ -45,7 +46,10 @@ front = [i for i, n in enumerate(names) if n.startswith("F")]
 HAS_BOX = "box" in u.scene.entities
 if HAS_BOX:
   from src.tasks.biped.config.go2.env_cfgs import GO2_BOX_MAX_ERROR, GO2_BOX_OFFSET
-  from src.tasks.biped.mdp import box_offset_error
+  from src.tasks.biped.mdp import box_offset_error, load_dropped, load_ref_error
+  VAR = "reset_robot_and_load" in str(cfg.events["reset_base"].func)
+  if VAR:
+    from src.tasks.biped.config.go2.env_cfgs import GO2_LOAD_MAX_ERROR, GO2_LOAD_MIN_BASE_X
 for ck in sys.argv[1:]:
   actor, _ = load_actor(str(REPO / ck) if not ck.startswith("/") else ck, dev)
   obs, _ = env.reset()
@@ -70,8 +74,11 @@ for ck in sys.argv[1:]:
       touch = u.scene[fall_sensor].data.found.sum(-1) > 0
       fell |= touch | (up < math.sin(math.radians(45)))
       if HAS_BOX:
-        e = box_offset_error(u, GO2_BOX_OFFSET); box_err += e
-        dropped |= e > GO2_BOX_MAX_ERROR
+        if VAR:
+          e = load_ref_error(u); dropped |= load_dropped(u, GO2_LOAD_MAX_ERROR, GO2_LOAD_MIN_BASE_X)
+        else:
+          e = box_offset_error(u, GO2_BOX_OFFSET); dropped |= e > GO2_BOX_MAX_ERROR
+        box_err += e
       dev_pitch += torch.rad2deg(torch.acos(up.clamp(-1, 1))).abs()
       tq_abs = robot.data.qfrc_actuator.abs()
       tmax = torch.maximum(tmax, tq_abs.max(0).values)
@@ -92,6 +99,8 @@ for ck in sys.argv[1:]:
     mass = u.sim.model.body_mass[:, u.scene["box"].indexing.body_ids[0]]
     bins = [(0.0, 0.7), (0.7, 1.4), (1.4, 9.0)]
     by = "/".join(f"{dropped[(mass >= a) & (mass < b)].float().mean()*100:3.0f}" for a, b in bins)
+    if VAR:
+      by += " box/cyl/sph " + "/".join(f"{dropped[u.load_shape == k].float().mean()*100:3.0f}" for k in range(3))
     boxs = f"box_dropped={dropped.float().mean()*100:5.1f}% (light/mid/heavy {by}%) box_err={box_err[keep].mean()/STEPS*100 if keep.any() else float('nan'):.1f}cm "
   print(f"PUSH={PUSH} {boxs}{ck.split('/')[-2][:26]}/{ck.split('/')[-1]:14s} fell={fell.float().mean()*100:5.1f}% "
         f"drift={drift[ok].mean() if ok.any() else float('nan'):.2f}m "

@@ -200,3 +200,97 @@ def unitree_go2_biped_carry_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
       },
     )
   return cfg
+
+
+##
+# Stage 3b: varied loads (box / lying cylinder / sphere) dropped onto the
+# front legs. Sizes chosen so the load rests on the front-leg tray (checked by
+# dropping loads on a frozen robot, notes/mjlab/07_biped.md):
+# - thighs are 25.9 cm apart (inner edges) -> boxes/cylinders 28-40 cm wide,
+#   spheres 27-30 cm in diameter (smaller spheres fall between the thighs);
+# - head and shins leave ~7 cm of depth -> boxes 5-7 cm deep, cylinders
+#   5-8 cm in diameter; spheres rest on the head and the front feet.
+##
+
+GO2_LOAD_RANGES = {
+  "box_half_x": (0.025, 0.075),  # height 5-15 cm
+  "box_half_y": (0.14, 0.20),  # width 28-40 cm
+  "box_half_z": (0.025, 0.035),  # depth 5-7 cm
+  "cyl_radius": (0.025, 0.04),  # diameter 5-8 cm
+  "cyl_half_len": (0.14, 0.20),  # length 28-40 cm
+  "sph_radius": (0.135, 0.15),  # diameter 27-30 cm
+}
+# Measured resting positions (base frame); sphere: (x0, z0, r0, slope).
+GO2_LOAD_REST = {
+  "box": (0.257, -0.1435),
+  "cyl": (0.258, -0.14),
+  "sph": (0.435, -0.174, 0.135, 2.73),
+}
+GO2_LOAD_MAX_ERROR = 0.20
+# Below this base-frame x the load has fallen below the front thighs.
+GO2_LOAD_MIN_BASE_X = 0.15
+
+
+def get_load_spec() -> mujoco.MjSpec:
+  spec = mujoco.MjSpec()
+  body = spec.worldbody.add_body(name="box")
+  body.add_freejoint(name="box_joint")
+  common = {"friction": (0.8, 0.005, 0.0001), "condim": 3, "mass": 0.3}
+  body.add_geom(
+    name="load_box", type=mujoco.mjtGeom.mjGEOM_BOX, size=(0.05, 0.16, 0.03),
+    rgba=(0.8, 0.55, 0.25, 1.0), **common,
+  )
+  body.add_geom(  # Axis (local z) rotated onto the body y axis.
+    name="load_cyl", type=mujoco.mjtGeom.mjGEOM_CYLINDER, size=(0.03, 0.16, 0.0),
+    quat=(0.7071068, 0.7071068, 0.0, 0.0), rgba=(0.25, 0.55, 0.8, 1.0), **common,
+  )
+  body.add_geom(
+    name="load_sph", type=mujoco.mjtGeom.mjGEOM_SPHERE, size=(0.14, 0.0, 0.0),
+    rgba=(0.85, 0.3, 0.3, 1.0), **common,
+  )
+  return spec
+
+
+def unitree_go2_biped_carry_var_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
+  """Varied loads (shape, size, 0.1-2 kg) dropped from 1-5 cm onto the front legs."""
+  cfg = unitree_go2_biped_carry_env_cfg(play=play)
+  cfg.scene.entities["box"] = EntityCfg(spec_fn=get_load_spec)
+
+  pose_range = cfg.events["reset_base"].params["pose_range"]
+  cfg.events["reset_base"] = EventTermCfg(
+    func=mdp.reset_robot_and_load,
+    mode="reset",
+    params={
+      "pose_range": pose_range,
+      "shape_probs": (1.0, 1.0, 1.0),
+      **GO2_LOAD_RANGES,
+      "rest": GO2_LOAD_REST,
+      "drop_height": (0.01, 0.05),
+      "extra_drop_sph": 0.01,
+      "jitter_y": 0.02,
+      "jitter_z": 0.005,
+      "max_rot_deg": 5.0,
+      "mass_range": (0.1, 2.0),
+    },
+  )
+  del cfg.events["box_mass"]  # Mass is set together with the shape.
+
+  stand = {k: v for k, v in cfg.rewards["box_held"].params.items() if k in ("min_height", "height_std", "min_pitch_deg")}
+  del cfg.rewards["box_held"]
+  cfg.rewards["load_held"] = RewardTermCfg(
+    func=mdp.load_held, weight=1.0, params={"std": 0.05, **stand}
+  )
+  del cfg.terminations["box_dropped"]
+  drop = {"max_error": GO2_LOAD_MAX_ERROR, "min_base_x": GO2_LOAD_MIN_BASE_X}
+  cfg.terminations["load_dropped"] = TerminationTermCfg(func=mdp.load_dropped, params=drop)
+  for name, reduce in (("success", "last"), ("standing_time", "mean")):
+    cfg.metrics[name] = MetricsTermCfg(
+      func=mdp.is_standing_with_load,
+      reduce=reduce,
+      params={
+        "min_height": GO2_SUCCESS_MIN_HEIGHT,
+        "min_pitch_deg": stand["min_pitch_deg"],
+        **drop,
+      },
+    )
+  return cfg

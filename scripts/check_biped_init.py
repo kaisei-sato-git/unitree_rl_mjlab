@@ -31,8 +31,10 @@ def state(tag):
         f"height {h.min():.3f}..{h.max():.3f} m", flush=True)
   if "box" in env.scene.entities:
     from src.tasks.biped.config.go2.env_cfgs import GO2_BOX_OFFSET
-    from src.tasks.biped.mdp import box_offset_error
-    e = box_offset_error(env, GO2_BOX_OFFSET)
+    from src.tasks.biped.mdp import box_offset_error, load_ref_error
+    e = load_ref_error(env) if hasattr(env, "load_ref") else box_offset_error(env, GO2_BOX_OFFSET)
+    if hasattr(env, "load_shape"):
+      print("   shapes box/cyl/sph:", [int((env.load_shape == k).sum()) for k in range(3)])
     m = env.sim.model.body_mass[:, env.scene["box"].indexing.body_ids[0]]
     print(f"   box offset error {e.min():.3f}..{e.max():.3f} m (mean {e.mean():.3f}), box mass {m.min():.2f}..{m.max():.2f} kg", flush=True)
 state("reset")
