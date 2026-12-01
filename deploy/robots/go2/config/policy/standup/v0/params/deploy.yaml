@@ -1,5 +1,5 @@
 # task: Unitree-GO2-Biped-StandUp
-# checkpoint: logs/rsl_rl/go2_biped/2026-12-01_19-23-32_standup4096_from500_it1500/model_1100.pt
+# checkpoint: logs/rsl_rl/go2_biped/2026-12-01_21-38-02_standup3_4096_from1999_it1000/model_2998.pt
 joint_ids_map: [3, 4, 5, 0, 1, 2, 9, 10, 11, 6, 7, 8]
 step_dt: 0.02
 stiffness: [20.0, 20.0, 40.0, 20.0, 20.0, 40.0, 20.0, 20.0, 40.0, 20.0, 20.0, 40.0]
