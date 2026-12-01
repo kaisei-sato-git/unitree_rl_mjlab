@@ -9,6 +9,11 @@ policy runs for 6 s. Reports:
   qd_max   peak joint speed [rad/s]: mean over robots
   t_land   mean time until both front feet first touch the ground [s]
   pitch0   mean start pitch (90 = base vertical)
+  t_stand  mean time until first standing on four legs [s]
+  qd_mean  mean joint speed over the episode [rad/s] (thrashing)
+  arate    mean |action change| per step (thrashing)
+Env TASK (default Unitree-GO2-Biped-Landing), FALLEN=<0..1> overrides the
+fraction of already-fallen starts, SECONDS (default 6).
 Env CHECK=1 prints the robot geom names and the start state, then exits.
 """
 import math, os, sys
@@ -25,11 +30,15 @@ from mjlab.tasks.registry import load_env_cfg
 from play_switch import load_actor
 torch.set_num_threads(1)
 dev = "cuda:0"
-N, STEPS = 256, 300  # 6 s at 50 Hz
-cfg = load_env_cfg("Unitree-GO2-Biped-Landing", play=True)
+TASK = os.environ.get("TASK", "Unitree-GO2-Biped-Landing")
+SECONDS = float(os.environ.get("SECONDS", "6"))
+N, STEPS = 256, int(SECONDS * 50)
+cfg = load_env_cfg(TASK, play=True)
+if "FALLEN" in os.environ:
+  cfg.events["reset_base"].params["fallen_prob"] = float(os.environ["FALLEN"])
 cfg.seed = 0
 cfg.scene.num_envs = N
-cfg.episode_length_s = 7.0
+cfg.episode_length_s = SECONDS + 1.0
 env = RslRlVecEnvWrapper(ManagerBasedRlEnv(cfg=cfg, device=dev), clip_actions=None)
 u = env.unwrapped
 robot, box = u.scene["robot"], u.scene["box"]
@@ -66,9 +75,22 @@ for ck in sys.argv[1:]:
   fmax = torch.zeros(N, device=dev)
   qdmax = torch.zeros(N, device=dev)
   t_land = torch.full((N,), float("nan"), device=dev)
+  t_stand = torch.full((N,), float("nan"), device=dev)
+  qd_sum = torch.zeros(N, device=dev)
+  ar_sum = torch.zeros(N, device=dev)
+  prev = None
   with torch.no_grad():
     for t in range(STEPS):
-      obs, *_ = env.step(actor(TensorDict({"policy": obs["actor"]}, batch_size=[N])))
+      act = actor(TensorDict({"policy": obs["actor"]}, batch_size=[N]))
+      if prev is not None:
+        ar_sum += torch.linalg.norm(act - prev, dim=1)
+      prev = act
+      obs, *_ = env.step(act)
+      qd_sum += robot.data.joint_vel.abs().mean(1)
+      gg = robot.data.projected_gravity_b
+      st = (gg[:, 2] < -math.cos(math.radians(20))) & (robot.data.root_link_pos_w[:, 2] - u.scene.env_origins[:, 2] > 0.25)
+      first = st & torch.isnan(t_stand)
+      t_stand[first] = (t + 1) * u.step_dt
       ff = torch.linalg.norm(front.data.force_history, dim=-1).amax(dim=2)  # [N, 2]
       fmax = torch.maximum(fmax, ff.max(1).values)
       both = (ff > 1.0).all(1) & torch.isnan(t_land)
@@ -81,5 +103,6 @@ for ck in sys.argv[1:]:
   name = f"{ck.split('/')[-2][:26]}/{ck.split('/')[-1]}"
   print(f"{name:42s} stand={stand.float().mean()*100:5.1f}% body_hit={hit.float().mean()*100:5.1f}% "
         f"F_front={fmax.mean():4.0f}/{fmax.quantile(0.95):4.0f}N qd_max={qdmax.mean():4.1f} "
-        f"t_land={torch.nanmean(t_land):.2f}s pitch0={p0.mean():.0f}", flush=True)
+        f"t_land={torch.nanmean(t_land):.2f}s t_stand={torch.nanmean(t_stand):.2f}s qd_mean={qd_sum.mean()/STEPS:.2f} "
+        f"arate={ar_sum.mean()/(STEPS-1):.3f} pitch0={p0.mean():.0f}", flush=True)
 env.close()

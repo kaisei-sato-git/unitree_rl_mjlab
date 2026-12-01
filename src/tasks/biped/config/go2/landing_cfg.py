@@ -113,6 +113,27 @@ def unitree_go2_biped_landing_env_cfg(play: bool = False) -> ManagerBasedRlEnvCf
   return cfg
 
 
+def unitree_go2_biped_landing_wide_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
+  """Landing v2 (Unitree-GO2-Biped-Landing-Wide): also sideways/backward falls,
+  and 30% of the episodes start already fallen (get up calmly).
+
+  - Tipping starts (70%): stance angle 45-120 deg (was 45-95), roll +-40 deg
+    (was 15), faster sideways/backward tipping, lin vel +-0.7 m/s.
+  - Fallen starts (30%): any orientation, random joints, cushion dropped nearby.
+  - Calmer: action rate penalty x3 (-0.01 -> -0.03). Episodes 8 s (was 6 s).
+  """
+  cfg = unitree_go2_biped_landing_env_cfg(play=play)
+  p = cfg.events["reset_base"].params
+  p["pitch_deg"] = (45.0, 120.0)
+  p["roll_deg"] = 40.0
+  p["lin_vel_xy"] = 0.7
+  p["ang_vel_b"] = {"x": (-2.0, 2.0), "y": (-1.5, 2.0), "z": (-1.0, 1.0)}
+  p["fallen_prob"] = 0.3
+  cfg.rewards["action_rate_l2"].weight = -0.03
+  cfg.episode_length_s = 10.0 if play else 8.0
+  return cfg
+
+
 def unitree_go2_biped_landing_ppo_runner_cfg() -> RslRlOnPolicyRunnerCfg:
   """Recovery settings (log dir go2_recovery, so it can resume from it) with
   the lower entropy bonus used for the cushion tasks."""
