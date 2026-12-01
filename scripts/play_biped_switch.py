@@ -29,7 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from play_switch import load_actor  # noqa: E402
 
 BIPED_CKPT = "logs/rsl_rl/go2_biped/2026-12-01_02-31-30_crobust4096_from800_it1000/model_1600.pt"
-LANDING_CKPT = "logs/rsl_rl/go2_recovery/2026-12-01_10-29-53_landing4096_from1999_it1000/model_2998.pt"
+LANDING_CKPT = "logs/rsl_rl/go2_recovery/2026-12-01_14-51-06_landwide4096_from2998_it1500/model_4200.pt"
 LAND_SCALE, BIPED_SCALE = 0.5, 0.25
 BIPED, LAND = 0, 1
 
