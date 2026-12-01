@@ -25,6 +25,10 @@ from .env_cfgs import GO2_BIPED_JOINT_POS, unitree_go2_biped_env_cfg
 # part-way-up starts (reverse curriculum) and a 10x weaker thigh torque penalty.
 STANDUP_QUAD_PROB = 0.4
 STANDUP_MID_PROB = 0.3
+# v2 rose only to ~40 deg with the front feet planted ("sitting") from four
+# legs, while it stood from part-way starts (front feet in the air). v3 adds a
+# penalty per front foot on the ground so that sitting is not worth staying in.
+STANDUP_FRONT_FOOT_WEIGHT = -0.5
 
 
 def unitree_go2_biped_standup_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
@@ -55,6 +59,10 @@ def unitree_go2_biped_standup_env_cfg(play: bool = False) -> ManagerBasedRlEnvCf
     params={
       "asset_cfg": SceneEntityCfg("robot", actuator_names=(r"R[LR]_thigh_joint",))
     },
+  )
+
+  cfg.rewards["front_feet_ground"] = RewardTermCfg(
+    func=mdp.front_feet_on_ground, weight=STANDUP_FRONT_FOOT_WEIGHT
   )
 
   if play:

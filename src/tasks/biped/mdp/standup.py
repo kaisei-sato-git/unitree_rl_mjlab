@@ -85,3 +85,18 @@ def reset_quad_stance(
   rs[:, 2] -= fz - env.scene.env_origins[ids, 2] - foot_clearance
   robot.write_root_state_to_sim(rs, env_ids=ids)
   env.sim.forward()
+
+
+def front_feet_on_ground(
+  env: ManagerBasedRlEnv,
+  height: float = 0.035,
+  robot_name: str = "robot",
+) -> torch.Tensor:
+  """Number of front feet (0-2) whose center is below `height` (foot sphere
+  radius ~0.022 m), i.e. touching the ground. Used as a penalty so that the
+  "sitting" pose (base ~40 deg, front feet planted) is not a resting point."""
+  robot = env.scene[robot_name]
+  if not hasattr(env, "_standup_front_foot_gids"):
+    env._standup_front_foot_gids, _ = robot.find_geoms((r"F[LR]_foot_collision",))
+  z = robot.data.geom_pos_w[:, env._standup_front_foot_gids, 2] - env.scene.env_origins[:, None, 2]
+  return (z < height).float().sum(dim=1)
