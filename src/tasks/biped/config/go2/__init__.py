@@ -85,3 +85,14 @@ register_mjlab_task(
   rl_cfg=unitree_go2_biped_landing_ppo_runner_cfg(),
   runner_cls=VelocityOnPolicyRunner,
 )
+
+from .standup_cfg import unitree_go2_biped_standup_env_cfg  # noqa: E402
+
+# Same experiment (go2_biped): resumes from a Unitree-GO2-Biped checkpoint.
+register_mjlab_task(
+  task_id="Unitree-GO2-Biped-StandUp",
+  env_cfg=unitree_go2_biped_standup_env_cfg(),
+  play_env_cfg=unitree_go2_biped_standup_env_cfg(play=True),
+  rl_cfg=unitree_go2_biped_ppo_runner_cfg(),
+  runner_cls=VelocityOnPolicyRunner,
+)

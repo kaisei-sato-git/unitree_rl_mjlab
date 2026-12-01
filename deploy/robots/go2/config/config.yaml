@@ -1,3 +1,13 @@
+# Button names are the Xbox ones (this is what the Go2 remote / simulate sends).
+# On the lab's Switch-labelled pad: LT = ZL, RT = ZR, A = bottom (B), B = right (A),
+# X = left (Y), Y = top (X). See notes/mjlab/12_sim2sim_deploy.md.
+#
+#   Passive  --LT+up-->   FixStand --RT+A-->  Velocity (official flat walking)
+#   Passive/FixStand --RT+down--> Recovery (get up from the ground, stand on four legs)
+#   FixStand --RT+up--> StandUp (rise onto the hind legs and balance; landing fallback)
+#   StandUp  --RT+Y-->  Hold (hind legs, front legs ready for the cushion; landing fallback)
+#   StandUp/Hold --RT+down--> Recovery
+#   any state --LT+B--> Passive (damping; the emergency stop)
 FSM:
   _: # enabled fsms
     Passive:
@@ -7,15 +17,27 @@ FSM:
     Velocity:
       id: 3
       type: RLBase
+    Recovery:
+      id: 4
+      type: RLSafe
+    StandUp:
+      id: 5
+      type: RLSafe
+    Hold:
+      id: 6
+      type: RLSafe
   Passive:
     transitions:
       FixStand: LT + up.on_pressed
+      Recovery: RT + down.on_pressed
     mode: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
     kd: [3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3]
   FixStand:
     transitions:
       Passive: LT + B.on_pressed
       Velocity: RT + A.on_pressed
+      Recovery: RT + down.on_pressed
+      StandUp: RT + up.on_pressed
     kp: [60, 80, 80, 60, 80, 80, 60, 80, 80, 60, 80, 80]
     kd: [5, 4, 4, 5, 4, 4, 5, 4, 4, 5, 4, 4]
     ts: [0, 1, 2]
@@ -28,3 +50,30 @@ FSM:
     transitions:
       Passive: LT + B.on_pressed
     policy_dir: config/policy/velocity
+  # Unitree-GO2-Recovery model_1999 (no fallback; tilt is normal here).
+  Recovery:
+    transitions:
+      Passive: LT + B.on_pressed
+      FixStand: LT + up.on_pressed
+    policy_dir: config/policy/recovery
+  # Unitree-GO2-Biped-StandUp; switches to the landing policy when tipping.
+  StandUp:
+    transitions:
+      Passive: LT + B.on_pressed
+      Hold: RT + Y.on_pressed
+      Recovery: RT + down.on_pressed
+    policy_dir: config/policy/standup
+    fallback_dir: config/policy/landing
+    fwd_deg: 60
+    back_deg: 105
+    roll_deg: 20
+  # Unitree-GO2-Biped-Cushion-Robust model_1600 (holds the cushion); same fallback.
+  Hold:
+    transitions:
+      Passive: LT + B.on_pressed
+      Recovery: RT + down.on_pressed
+    policy_dir: config/policy/biped_hold
+    fallback_dir: config/policy/landing
+    fwd_deg: 60
+    back_deg: 105
+    roll_deg: 20

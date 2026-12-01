@@ -8,6 +8,7 @@ from src.tasks.velocity.mdp import (  # noqa: F401
 )
 
 from .carry import *  # noqa: F403
-from .landing import *
+from .landing import *  # noqa: F403
+from .standup import *  # noqa: F403
 from .commands import HoldThenVelocityCommandCfg  # noqa: F401
 from .rewards import *  # noqa: F403
