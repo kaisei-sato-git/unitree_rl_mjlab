@@ -85,6 +85,8 @@ class FootPosForceCommand(CommandTerm):
     fade = torch.clamp(t / self.cfg.force_ramp_time, 0.0, 1.0).unsqueeze(1)
     q_yaw = yaw_quat(self.robot.data.root_link_quat_w)
     force_w = quat_apply(q_yaw, -self.force_cmd) * fade
+    if not self.cfg.apply_external_force:
+      force_w = torch.zeros_like(force_w)  # e.g. pushing a real wall in evaluation
     self.applied_force_w[:] = force_w
 
     foot_w = self.robot.data.site_pos_w[:, self.site_id]
@@ -127,6 +129,8 @@ class FootPosForceCommandCfg(CommandTermCfg):
   force_curriculum_start: float = 0.2
   rel_zero_force_envs: float = 0.2
   force_obs_scale: float = 30.0
+  # False: the force is only commanded (observed), not applied (wall tests).
+  apply_external_force: bool = True
 
   @dataclass
   class Ranges:
