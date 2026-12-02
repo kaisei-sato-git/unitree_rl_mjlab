@@ -7,6 +7,7 @@
 #   Passive/FixStand --RT+down--> Recovery (get up from the ground, stand on four legs)
 #   FixStand --RT+up--> StandUp (rise onto the hind legs and balance; landing fallback)
 #   StandUp  --RT+Y-->  Hold (hind legs, front legs ready for the cushion; landing fallback)
+#   StandUp/Hold --RT+left--> Land (landing policy: back to four legs on command)
 #   StandUp/Hold --RT+down--> Recovery
 #   any state --LT+B--> Passive (damping; the emergency stop)
 FSM:
@@ -26,6 +27,9 @@ FSM:
       type: RLSafe
     Hold:
       id: 6
+      type: RLSafe
+    Land:
+      id: 7
       type: RLSafe
   Passive:
     transitions:
@@ -64,6 +68,7 @@ FSM:
     transitions:
       Passive: LT + B.on_pressed
       Hold: RT + Y.on_pressed
+      Land: RT + left.on_pressed
       Recovery: RT + down.on_pressed
     policy_dir: config/policy/standup
     fallback_dir: config/policy/landing
@@ -74,9 +79,19 @@ FSM:
   Hold:
     transitions:
       Passive: LT + B.on_pressed
+      Land: RT + left.on_pressed
       Recovery: RT + down.on_pressed
     policy_dir: config/policy/biped_hold
     fallback_dir: config/policy/landing
     fwd_deg: 60
     back_deg: 105
     roll_deg: 20
+  # Come down from the hind legs on command: the landing policy alone
+  # (Landing-Wide model_4200: lands on four legs, then stands on four legs).
+  Land:
+    transitions:
+      Passive: LT + B.on_pressed
+      FixStand: LT + up.on_pressed
+      Recovery: RT + down.on_pressed
+      StandUp: RT + up.on_pressed
+    policy_dir: config/policy/landing
