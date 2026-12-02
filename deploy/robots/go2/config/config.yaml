@@ -3,6 +3,7 @@
 # X = left (Y), Y = top (X). See notes/mjlab/12_sim2sim_deploy.md.
 #
 #   Passive  --LT+up-->   FixStand --RT+A-->  Velocity (official flat walking)
+#   Velocity --LT+up--> FixStand, --RT+down--> Recovery
 #   Passive/FixStand --RT+down--> Recovery (get up from the ground, stand on four legs)
 #   FixStand --RT+up--> StandUp (rise onto the hind legs and balance; landing fallback)
 #   StandUp  --RT+Y-->  Hold (hind legs, front legs ready for the cushion; landing fallback)
@@ -49,6 +50,8 @@ FSM:
   Velocity:
     transitions:
       Passive: LT + B.on_pressed
+      FixStand: LT + up.on_pressed
+      Recovery: RT + down.on_pressed
     policy_dir: config/policy/velocity
   # Unitree-GO2-Recovery model_1999 (no fallback; tilt is normal here).
   Recovery:
