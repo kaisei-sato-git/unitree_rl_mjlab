@@ -110,10 +110,15 @@ class FootPosForceCommand(CommandTerm):
     target_w = (base_w + quat_apply(q_yaw, self.pos_cmd)).cpu().numpy()
     foot_w = self.robot.data.site_pos_w[:, self.site_id].cpu().numpy()
     force_w = self.applied_force_w.cpu().numpy()
+    push_w = quat_apply(q_yaw, self.force_cmd).cpu().numpy()
     for i in env_indices:
       visualizer.add_sphere(target_w[i], 0.03, (0.1, 0.8, 0.2, 0.7))
-      # Red arrow: external force on the foot (1 cm per N... 30 N = 0.3 m).
-      visualizer.add_arrow(foot_w[i], foot_w[i] + force_w[i] * 0.01, (0.9, 0.1, 0.1, 0.9))
+      if self.cfg.apply_external_force:
+        # Red arrow: external force on the foot (1 cm per N: 30 N = 0.3 m).
+        visualizer.add_arrow(foot_w[i], foot_w[i] + force_w[i] * 0.01, (0.9, 0.1, 0.1, 0.9))
+      else:
+        # Blue arrow: commanded pushing force (only observed, not applied).
+        visualizer.add_arrow(foot_w[i], foot_w[i] + push_w[i] * 0.01, (0.1, 0.3, 0.9, 0.9))
 
 
 @dataclass(kw_only=True)
